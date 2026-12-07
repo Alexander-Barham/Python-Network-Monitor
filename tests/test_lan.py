@@ -13,6 +13,7 @@ from network_monitor.lan import (
     detect_local_network,
     parse_neighbor_output,
     ping_host,
+    run_monitor,
     scan_network,
     scan_addresses,
 )
@@ -89,12 +90,34 @@ class LanMonitoringTests(unittest.TestCase):
         )
         ping.assert_called_once_with(ipaddress.ip_address("192.168.1.2"), 1.0)
 
+    def test_monitor_sleeps_after_each_scan(self):
+        local_network = LocalNetwork(
+            "wlan0",
+            ipaddress.ip_address("192.168.1.1"),
+            ipaddress.ip_network("192.168.1.0/30"),
+        )
+        with (
+            patch("network_monitor.lan.shutil.which", return_value="/usr/bin/ping"),
+            patch("network_monitor.lan.detect_local_network", return_value=local_network),
+            patch("network_monitor.lan.scan_network", return_value=[]),
+            patch("network_monitor.lan.DeviceStore"),
+            patch("network_monitor.lan.time.sleep", side_effect=KeyboardInterrupt) as sleep,
+            patch("builtins.print"),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                run_monitor(interval=5)
+
+        sleep.assert_called_once_with(5)
+
     @patch("network_monitor.lan.platform.system", return_value="Linux")
     @patch("network_monitor.lan.subprocess.run")
     def test_ping_host_reports_latency_only_for_success(self, run, _system):
         run.return_value.returncode = 0
         self.assertIsNotNone(ping_host("192.168.1.12"))
-        self.assertEqual(run.call_args.args[0][:5], ["ping", "-n", "-c", "1", "-W"])
+        self.assertEqual(
+            run.call_args.args[0][:6],
+            ["ping", "-n", "-c", "1", "-W", "1"],
+        )
 
         run.return_value.returncode = 1
         self.assertIsNone(ping_host("192.168.1.12"))

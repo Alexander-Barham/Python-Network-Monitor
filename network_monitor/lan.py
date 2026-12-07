@@ -1,4 +1,5 @@
 import ipaddress
+import math
 import os
 import platform
 import re
@@ -83,12 +84,28 @@ def scan_addresses(network, local_address, limit=MAX_SCAN_ADDRESSES):
 def ping_host(address, timeout=1.0):
     """Send one ICMP echo request and return its measured latency if reachable."""
     system = platform.system()
+    command_timeout = max(1, math.ceil(timeout))
     if system == "Windows":
-        command = ["ping", "-n", "1", "-w", str(int(timeout * 1000)), str(address)]
+        command = [
+            "ping",
+            "-n",
+            "1",
+            "-w",
+            str(int(command_timeout * 1000)),
+            str(address),
+        ]
     elif system == "Darwin":
-        command = ["ping", "-n", "-c", "1", "-W", str(int(timeout * 1000)), str(address)]
+        command = [
+            "ping",
+            "-n",
+            "-c",
+            "1",
+            "-W",
+            str(int(command_timeout * 1000)),
+            str(address),
+        ]
     else:
-        command = ["ping", "-n", "-c", "1", "-W", str(timeout), str(address)]
+        command = ["ping", "-n", "-c", "1", "-W", str(command_timeout), str(address)]
 
     started_at = time.monotonic()
     try:
@@ -97,7 +114,7 @@ def ping_host(address, timeout=1.0):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
-            timeout=timeout + 1,
+            timeout=command_timeout + 1,
         )
     except subprocess.TimeoutExpired:
         return None
@@ -245,7 +262,6 @@ def run_monitor(interval=30, timeout=1.0, workers=32):
     )
 
     database_path = os.environ.get("NETWORK_MONITOR_DATABASE", "network_monitor.db")
-    next_scan = time.monotonic()
     with DeviceStore(database_path) as store:
         while True:
             checked_at = datetime.now(timezone.utc).isoformat()
@@ -261,5 +277,4 @@ def run_monitor(interval=30, timeout=1.0, workers=32):
             if not devices:
                 print("  No other devices responded to ping.")
 
-            next_scan += interval
-            time.sleep(max(0, next_scan - time.monotonic()))
+            time.sleep(interval)
